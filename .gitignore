@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+*.tar.gz
+
+.pnpm-store/
+.env.*
+!.env.example
+*.log
+
+work/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal

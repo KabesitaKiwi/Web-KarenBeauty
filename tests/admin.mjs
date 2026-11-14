@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import express from 'express';
+import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
+import fs from 'node:fs';
+import {Store} from '../server/store.ts';
+import {registerAdmin} from '../server/admin.ts';
+const file=`work/admin-test-${randomUUID()}.sqlite`;const store=new Store(file);const app=express();app.use(express.json());const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+const origin=`http://127.0.0.1:${server.address().port}`;process.env.ADMIN_SLUG='test-admin-'+randomUUID().replaceAll('-','');process.env.ADMIN_AUTH_SECRET='ab'.repeat(32);process.env.ADMIN_ORIGIN=origin;const codes=[];const {base}=registerAdmin(app,store,async code=>{codes.push(code);});
+const request=async(route,method='GET',body,headers={})=>{const r=await fetch(origin+base+'/api/'+route,{method,headers:{'content-type':'application/json',...(method!=='GET'?{Origin:origin}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json().catch(()=>null),cookie:r.headers.get('set-cookie')};};
+try{
+assert.equal((await request('schedule?month=2026-11')).status,401);
+assert.equal((await request('code','POST',{}, {Origin:'https://attacker.example'})).status,403);
+const codeResponse=await request('code','POST',{});assert.equal(codeResponse.status,200);assert(codeResponse.cookie.includes('HttpOnly'));assert(codeResponse.cookie.includes('SameSite=Strict'));const challenge=codeResponse.cookie.split(';')[0];
+assert.equal((await request('login','POST',{code:'wrong'},{Cookie:challenge})).status,401);
+const login=await request('login','POST',{code:codes[0]},{Cookie:challenge});assert.equal(login.status,200);const sessionCookie=login.cookie.split(',').map(c=>c.trim()).find(c=>c.startsWith('kl_admin=')).split(';')[0];const headers={Cookie:sessionCookie,'X-CSRF-Token':login.data.csrf};
+assert.equal((await request('login','POST',{code:codes[0]},{Cookie:challenge})).status,401);
+assert.equal((await request('session','GET',undefined,{Cookie:sessionCookie})).status,200);
+const date=new Date(Date.now()+7*86400000).toISOString().slice(0,10),other=new Date(Date.now()+8*86400000).toISOString().slice(0,10);
+assert.equal((await request('schedule','PUT',{dates:[date],windows:[]},{Cookie:sessionCookie})).status,403);
+assert.equal((await request('schedule','PUT',{dates:[date],windows:[]},{...headers,Origin:'https://attacker.example'})).status,403);
+const hours=[{start:'16:00',end:'19:00'}];assert.equal((await request('schedule','PUT',{dates:[date,other],windows:hours},headers)).status,200);assert.equal(store.windows(date)[0].start,960);assert.equal(store.windows(other)[0].end,1140);
+assert.equal((await request('schedule','PUT',{dates:[date],windows:[{start:'16:00',end:'18:00'},{start:'17:00',end:'19:00'}]},headers)).status,400);
+const booking={id:randomUUID(),requestId:randomUUID(),services:['lifting-basico'],date,time:'17:00',minutes:60,price:30,name:'Test',email:'test@example.com',phone:'600000000',notes:'',created:new Date().toISOString()};store.insert(booking);
+assert.throws(()=>store.insert({...booking,id:randomUUID(),requestId:randomUUID()}),/booking_overlap/);
+assert.equal((await request('schedule','PUT',{dates:[date,other],windows:[]},headers)).status,409);assert.equal(store.windows(other).length,1);assert.equal(store.read().length,1);
+assert.equal((await request('schedule','PUT',{dates:[other],windows:[]},headers)).status,200);assert.equal(store.windows(other).length,0);
+const config=await request('schedule?month='+date.slice(0,7),'GET',undefined,headers);assert.equal(config.data.bookings[0].name,'Test');assert(!('email' in config.data.bookings[0]));
+await request('logout','POST',{},headers);assert.equal((await request('session','GET',undefined,headers)).status,401);
+const again=await request('code','POST',{});const nextCookie=again.cookie.split(';')[0];for(let i=0;i<5;i++)assert.equal((await request('login','POST',{code:'0000000X'},{Cookie:nextCookie})).status,401);assert.equal((await request('login','POST',{code:codes[1]},{Cookie:nextCookie})).status,401);
+await request('code','POST',{});assert.equal((await request('code','POST',{})).status,429);
+const html=await(await fetch(origin+base)).text();assert(html.includes('Tu agenda.'));assert(!html.includes(process.env.ADMIN_AUTH_SECRET));
+console.log('PASS: OTP single-use/attempt limit, HttpOnly/Strict cookies, auth, CSRF/origin, logout, request throttling, SQLite conflicts, bulk save atomicity, no cancellation of existing bookings.');
+}finally{server.close();await once(server,'close');store.close();for(const suffix of ['','-wal','-shm'])if(fs.existsSync(file+suffix))fs.unlinkSync(file+suffix);}

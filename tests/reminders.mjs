@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import fs from 'node:fs';
+import {Store} from '../server/store.ts';
+import {scheduleReminders,createOutboxWorker} from '../server/deliveries.ts';
+import {instant} from '../server/calendar.ts';
+import {bookingMessage} from '../server/mail.ts';
+process.env.BOOKING_MANAGE_SECRET='ab'.repeat(32);process.env.SMTP_HOST='example.com';process.env.SMTP_USER='owner@example.com';process.env.SMTP_PASS='fake-unit-test';process.env.TEST_EMAIL='owner@example.com';
+const file=`work/reminders-${randomUUID()}.sqlite`;let store=new Store(file);
+const date=new Date(Date.now()+3*86400000).toISOString().slice(0,10),start=instant(date,'16:00'),due=start-86400000;
+const b={id:randomUUID(),requestId:randomUUID(),services:['lifting-basico'],date,time:'16:00',minutes:60,price:30,name:'Prueba',email:'customer@example.com',phone:'600000000',notes:'',created:new Date(start-48*3600000).toISOString(),status:'active',revision:0};
+try{store.insert(b);scheduleReminders(store,due-1);assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n,0);scheduleReminders(store,due);scheduleReminders(store,due+1);assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n,1);
+store.close();store=new Store(file);scheduleReminders(store,due+2);assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n,1);
+const changed={...b,time:'18:00',revision:1,updated:new Date(due+1000).toISOString()};store.update(changed);store.enqueue(changed,'rescheduled',true);const sent=[];const worker=createOutboxWorker(store,'https://example.com',()=>({sendMail:async mail=>{sent.push(mail);return {accepted:[mail.to],rejected:[]};},close(){}}));for(let i=0;i<20&&sent.length<2;i++)await new Promise(resolve=>setTimeout(resolve,5));await worker.run();worker.stop();assert.equal(sent.length,2);assert(sent.every(m=>m.subject.includes('cambiado')||m.subject.includes('modificada')));assert(sent.every(m=>m.icalEvent.content.includes('SEQUENCE:1')));
+assert.equal(store.db.prepare("SELECT status FROM outbox WHERE event='reminder' AND revision=0").get().status,'suppressed');
+const cancellation={...changed,status:'cancelled',revision:2};store.update(cancellation);scheduleReminders(store,start);assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE revision=2 AND event='reminder'").get().n,0);
+const cancelMail=bookingMessage(cancellation,'https://example.com','cancelled',false);assert.equal(cancelMail.icalEvent.method,'CANCEL');assert(cancelMail.icalEvent.content.includes('STATUS:CANCELLED'));assert(cancelMail.icalEvent.content.includes(`UID:${b.id}@karen-leon.local`));
+const short={...b,id:randomUUID(),requestId:randomUUID(),time:'12:00',created:new Date(instant(date,'12:00')-3600000).toISOString()};store.insert(short);scheduleReminders(store,instant(date,'11:30'));assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE booking_id=?").get(short.id).n,0);
+console.log('PASS: reminder at 24h, persisted deduplication, stale reminder suppressed after reschedule, no reminder after cancellation/late booking, update and CANCEL with stable calendar UID. No real mail sent.');
+}finally{store.close();for(const suffix of ['','-wal','-shm'])if(fs.existsSync(file+suffix))fs.unlinkSync(file+suffix);}

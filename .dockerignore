@@ -1,0 +1,9 @@
+node_modules
+work
+outputs
+.git
+.env
+.env.*
+*.sqlite*
+*.db*
+dist
