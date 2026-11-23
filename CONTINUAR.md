@@ -3,7 +3,7 @@
 ## Reservas
 
 - Servicios preseleccionados desde la portada; alternativas incompatibles se sustituyen.
-- Extras provisionales desactivados para nuevas reservas (EXTRAS_ENABLED=false). Se conservan los extras de citas anteriores.
+- Extras de depilación de cejas y de labio para cualquier tratamiento de la sección Pestañas (EXTRAS_ENABLED=true). Cada zona suma 8 € y 10 minutos.
 - Panel privado por código enviado al propietario; fechas y franjas manuales, cerradas por defecto.
 - Margen fijo de 15 minutos entre citas, tanto al reservar como al cambiar fecha. La última cita puede acabar a la hora final de la franja. Las citas existentes se conservan sin moverlas.
 - Enlace privado firmado para cambiar fecha/hora o cancelar antes del inicio. No se puede deducir del identificador público del calendario.

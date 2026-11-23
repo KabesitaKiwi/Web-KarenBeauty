@@ -38,3 +38,13 @@ La base conserva las citas canceladas como historial, pero no bloquean horarios.
 Los enlaces de gestión usan BOOKING_MANAGE_SECRET y solo se entregan al crear una reserva y en los correos dirigidos a sus destinatarios. No se incluyen en la información pública del calendario. Mantener el secreto entre despliegues para que los enlaces no caduquen involuntariamente.
 
 Las copias diarias internas están activadas por defecto; configurar BACKUP_DIR fuera de carpetas públicas. El panel permite descargar una copia consistente para guardarla en un lugar privado fuera del servidor. La cola persistente procesa confirmaciones, cambios, cancelaciones y recordatorios. No ejecutar varios workers sin probar y mantener las mismas reglas de bloqueo/almacenamiento; la aceptación de SMTP no demuestra la entrega en bandeja de entrada y una caída justo después del envío puede requerir revisión de duplicados.
+# Avisos gratuitos por WhatsApp
+
+La clienta elige WhatsApp al reservar y pulsa **Activar avisos por WhatsApp** al terminar. Debe enviar el mensaje preparado desde el mismo número que indicó al reservar. La confirmación se envía automáticamente al recibirlo. Los cambios, las cancelaciones y el recordatorio de 24 horas pueden llegar por WhatsApp si la clienta escribió al estudio en las 24 horas anteriores al aviso. Responder **BAJA** desactiva los avisos para su número. Los correos se envían de forma independiente si SMTP está configurado.
+
+1. Despliega el servidor de reservas con HTTPS, SQLite persistente y el proceso del servidor en ejecución. La portada privada de ChatGPT Sites es independiente de este servidor Express.
+2. En el servidor, configura `WHATSAPP_SENDER_NUMBER` con el número emisor internacional, `WHATSAPP_PHONE_NUMBER_ID` con el ID del mismo número, `WHATSAPP_ACCESS_TOKEN` con su token y `WHATSAPP_APP_SECRET` con el secreto de la aplicación de Meta. Genera un valor aleatorio distinto para `WHATSAPP_VERIFY_TOKEN`. Guarda los secretos en el entorno privado del servidor.
+3. Activa `WHATSAPP_NOTIFICATIONS_ENABLED=true` y reinicia el servidor. En Meta, configura la URL pública terminada en `/api/whatsapp/webhook` como devolución de llamada y usa el valor de `WHATSAPP_VERIFY_TOKEN` para la verificación. Suscribe el campo `messages` y la cuenta de WhatsApp a la aplicación. Haz primero una reserva de prueba desde un destinatario autorizado.
+4. Para conservar el número que ya se usa en la app móvil, vincúlalo mediante la coexistencia oficial de Meta. En pruebas puedes usar el emisor de prueba con sus destinatarios verificados.
+
+La integración solo envía mensajes de texto de servicio. Cuando la ventana de atención está cerrada, omite el WhatsApp y el correo sigue su flujo habitual.

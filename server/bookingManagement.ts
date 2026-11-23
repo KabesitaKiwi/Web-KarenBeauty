@@ -3,6 +3,7 @@ import {Store,type Booking} from './store';
 import {validManagementToken,managementUrl} from './management';
 import {instant,summary} from './calendar';
 import {mailConfigured} from './mail';
+import {whatsappConfigured} from './whatsapp';
 export function registerBookingManagement(app:express.Express,store:Store,slots:(date:string,minutes:number,rows?:Booking[])=>string[],validDate:(date:string)=>boolean,base:string,notify:()=>void){
   const auth:express.RequestHandler=(req,res,next)=>{res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Robots-Tag','noindex, nofollow');const id=String(req.params.id),token=req.get('X-Booking-Token')||'';if(!/^[\da-f-]{36}$/i.test(id)||!validManagementToken(id,token)||!store.find(id)){res.status(404).json({error:'Este enlace no es válido.'});return;}
     if(req.method!=='GET'){const origin=req.get('Origin');const allowed=[new URL(base).origin,new URL(process.env.ADMIN_ORIGIN||base).origin];if(!req.is('application/json')||(origin&&!allowed.includes(origin))){res.status(403).json({error:'Petición no permitida.'});return;}if(!store.rate('manage:'+id,12,3600000)){res.status(429).json({error:'Demasiadas solicitudes. Inténtalo más tarde.'});return;}}next();};
@@ -19,7 +20,7 @@ export function registerBookingManagement(app:express.Express,store:Store,slots:
         if(!slots(date,b.minutes,store.read().filter(row=>row.id!==b.id)).includes(time))throw new Error('booking_overlap');
         next={...b,date,time,revision:(b.revision||0)+1,updated:new Date().toISOString()};
       }
-      store.update(next);store.enqueue(next,action==='cancel'?'cancelled':'rescheduled',mailConfigured());store.db.prepare('INSERT INTO audit(time,action,date) VALUES(?,?,?)').run(Date.now(),action==='cancel'?'booking_cancelled':'booking_rescheduled',next.date);return next;
+      store.update(next);store.enqueue(next,action==='cancel'?'cancelled':'rescheduled',{email:mailConfigured(),whatsapp:whatsappConfigured()});store.db.prepare('INSERT INTO audit(time,action,date) VALUES(?,?,?)').run(Date.now(),action==='cancel'?'booking_cancelled':'booking_rescheduled',next.date);return next;
     });res.json({...view(saved),manageUrl:managementUrl(saved.id,base)});notify();
     }catch(error){const message=error instanceof Error?error.message:'';if(/booking_overlap|stale/.test(message)){res.status(409).json({error:'El hueco o la cita han cambiado. Actualiza la información y elige otra hora.'});return;}if(/invalid|not_editable/.test(message)){res.status(400).json({error:'Solo puedes cambiar o cancelar una cita activa antes de su inicio.'});return;}throw error;}
   });

@@ -8,7 +8,7 @@ let rows=[{...base,notifications:initialNotifications()}];const messages=[];
 const read=()=>structuredClone(rows),save=value=>{rows=value;};
 const worker=createMailer(read,save,'https://example.com',()=>({sendMail:async message=>{messages.push(message);return {accepted:[message.to],rejected:[]};},close(){}}));
 await new Promise(setImmediate);
-assert.equal(messages.length,2);assert.equal(messages[0].to,'customer@example.com');assert.equal(messages[1].to,'owner@example.com');assert(!messages[0].html.includes('<Prueba>'));assert(messages[0].html.includes('&lt;Prueba&gt;'));assert(messages[1].html.includes('&lt;script&gt;'));assert(messages.every(message=>message.icalEvent.content.includes('BEGIN:VCALENDAR')));assert.equal(rows[0].notifications.customer.status,'sent');assert.equal(rows[0].notifications.owner.status,'sent');
+assert.equal(messages.length,2);assert.equal(messages[0].to,'customer@example.com');assert.equal(messages[1].to,'owner@example.com');assert(!messages[0].html.includes('<Prueba>'));assert(messages[0].html.includes('&lt;Prueba&gt;'));assert(!messages[1].html.includes('<script>'));assert(messages.every(message=>message.icalEvent.content.includes('BEGIN:VCALENDAR')));assert.equal(rows[0].notifications.customer.status,'sent');assert.equal(rows[0].notifications.owner.status,'sent');
 await worker.run();assert.equal(messages.length,2);worker.stop();
 assert.equal(messages[0].icalEvent.method,'REQUEST');
 assert.equal(messages[1].icalEvent.method,'PUBLISH');

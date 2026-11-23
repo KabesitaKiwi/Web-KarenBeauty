@@ -1,0 +1,61 @@
+services:
+  - type: web
+    name: karen-leon-reservas
+    branch: despliegue-karenlash
+    runtime: node
+    plan: starter
+    region: frankfurt
+    numInstances: 1
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node --import tsx server/index.ts
+    healthCheckPath: /api/health
+    disk:
+      name: reservas
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24.22.3
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: BOOKING_DB_FILE
+        value: /var/data/reservas.sqlite
+      - key: BACKUP_DIR
+        value: /var/data/backups
+      - key: AUTO_BACKUP_ENABLED
+        value: "true"
+      - key: EXTRAS_ENABLED
+        value: "true"
+      - key: WHATSAPP_NOTIFICATIONS_ENABLED
+        value: "false"
+      - key: APP_BASE_URL
+        sync: false
+      - key: ADMIN_ORIGIN
+        sync: false
+      - key: ADMIN_SLUG
+        sync: false
+      - key: ADMIN_AUTH_SECRET
+        sync: false
+      - key: BOOKING_MANAGE_SECRET
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_SECURE
+        value: "true"
+      - key: SMTP_USER
+        value: karenleon.beauty@gmail.com
+      - key: SMTP_PASS
+        sync: false
+      - key: CONTACT_EMAIL
+        value: karenleon.beauty@gmail.com
+      - key: CONTACT_WHATSAPP
+        sync: false
+      - key: TEST_EMAIL
+        value: karenleon.beauty@gmail.com

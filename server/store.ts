@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {Notifications} from './mail';
 export type EventKind='created'|'rescheduled'|'cancelled'|'reminder';
-export interface Booking {id:string;requestId:string;services:string[];date:string;time:string;minutes:number;price:number;name:string;email:string;phone:string;notes:string;created:string;notifications?:Notifications;status?:'active'|'cancelled';revision?:number;updated?:string}
+export interface Booking {id:string;requestId:string;services:string[];date:string;time:string;minutes:number;price:number;name:string;email:string;phone:string;notes:string;created:string;whatsappOptIn?:boolean;whatsappOptInVersion?:string;imageConsent?:boolean;imageConsentVersion?:string;notifications?:Notifications;status?:'active'|'cancelled';revision?:number;updated?:string}
 export type Window={start:number;end:number};
 export const BUFFER_MINUTES=15;
 export const minute=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3));
@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS admin_sessions(id TEXT PRIMARY KEY,csrf TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS rate_events(bucket TEXT NOT NULL,time INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_bucket ON rate_events(bucket,time);
 CREATE TABLE IF NOT EXISTS audit(time INTEGER NOT NULL,action TEXT NOT NULL,date TEXT);
+CREATE TABLE IF NOT EXISTS whatsapp_opt_ins(booking_id TEXT PRIMARY KEY REFERENCES bookings(id),phone TEXT NOT NULL,last_inbound INTEGER NOT NULL,active INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS whatsapp_opt_ins_phone ON whatsapp_opt_ins(phone);
 CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY,booking_id TEXT NOT NULL,revision INTEGER NOT NULL,event TEXT NOT NULL,audience TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0,locked_until INTEGER NOT NULL DEFAULT 0,payload TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(booking_id,revision,event,audience));
 `);
     const columns=this.db.prepare('PRAGMA table_info(bookings)').all() as {name:string}[];
@@ -38,7 +40,7 @@ CREATE TRIGGER no_booking_overlap_update BEFORE UPDATE OF date,start,end,status 
   insert(row:Booking){const {notifications,...payload}=row;this.db.prepare('INSERT INTO bookings(id,request_id,date,start,end,payload,notifications,status,revision) VALUES(?,?,?,?,?,?,?,?,?)').run(row.id,row.requestId,row.date,minute(row.time),minute(row.time)+row.minutes,JSON.stringify(payload),JSON.stringify(notifications||{}),row.status||'active',row.revision||0);}
   update(row:Booking){const {notifications,...payload}=row;this.db.prepare('UPDATE bookings SET date=?,start=?,end=?,payload=?,status=?,revision=? WHERE id=?').run(row.date,minute(row.time),minute(row.time)+row.minutes,JSON.stringify(payload),row.status||'active',row.revision||0,row.id);}
   saveNotifications(rows:Booking[]){this.transaction(()=>{const statement=this.db.prepare('UPDATE bookings SET notifications=? WHERE id=?');for(const row of rows)statement.run(JSON.stringify(row.notifications||{}),row.id);});}
-  enqueue(row:Booking,event:EventKind,configured:boolean){for(const audience of event==='reminder'?['customer']:['customer','owner'])this.db.prepare('INSERT OR IGNORE INTO outbox(booking_id,revision,event,audience,status,payload,created) VALUES(?,?,?,?,?,?,?)').run(row.id,row.revision||0,event,audience,configured?'pending':'unconfigured',JSON.stringify(row),Date.now());}
+  enqueue(row:Booking,event:EventKind,configured:boolean|{email:boolean;whatsapp:boolean}){const legacy=typeof configured==='boolean',email=legacy?configured:configured.email,whatsapp=legacy?false:configured.whatsapp;const audiences:string[]=[];for(const audience of event==='reminder'?['customer','owner']:['customer','owner'])if(email||legacy)audiences.push(audience);if(whatsapp&&row.whatsappOptIn)audiences.push('customer_whatsapp');for(const audience of audiences)this.db.prepare('INSERT OR IGNORE INTO outbox(booking_id,revision,event,audience,status,payload,created) VALUES(?,?,?,?,?,?,?)').run(row.id,row.revision||0,event,audience,legacy?(configured?'pending':'unconfigured'):'pending',JSON.stringify(row),Date.now());}
   notificationStatus(row:Booking){const jobs=this.db.prepare("SELECT audience,status FROM outbox WHERE booking_id=? AND revision=? AND event<>'reminder'").all(row.id,row.revision||0) as {audience:string;status:string}[];const result={customer:row.notifications?.customer.status||'unconfigured',owner:row.notifications?.owner.status||'unconfigured'};for(const j of jobs)result[j.audience as keyof typeof result]=(['processing','suppressed'].includes(j.status)?'pending':j.status) as typeof result.customer;return result;}
   windows(date:string):Window[]{return this.db.prepare('SELECT start,end FROM availability WHERE date=? ORDER BY start').all(date) as Window[];}
   month(month:string){return this.db.prepare('SELECT date,start,end FROM availability WHERE date LIKE ? ORDER BY date,start').all(month+'-%') as (Window&{date:string})[];}
