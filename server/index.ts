@@ -23,7 +23,9 @@ if(['dist','public'].some(folder=>dataPath.startsWith(path.resolve(folder)+path.
 const store=new Store(dataPath,process.env.BOOKING_DATA_FILE||'work/bookings.json');
 const baseUrl=(process.env.APP_BASE_URL||'http://localhost:5173').replace(/\/$/,'');
 const bookingEmail=/^[a-z\d.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d](?:[a-z\d-]*[a-z\d])?$/i;
-const config={phone:process.env.CONTACT_WHATSAPP||process.env.TEST_WHATSAPP||'',email:process.env.CONTACT_EMAIL||process.env.TEST_EMAIL||'',calendarConnected:false,emailConfigured:mailConfigured(),whatsappConfigured:whatsappConfigured(),extrasEnabled:process.env.EXTRAS_ENABLED==='true'};
+const bookingTest=Boolean(process.env.PREVIEW_ACCESS_HASH);
+if(bookingTest)app.use((_req,res,next)=>{res.setHeader('X-Robots-Tag','noindex, nofollow');next();});
+const config={bookingTest,phone:process.env.CONTACT_WHATSAPP||process.env.TEST_WHATSAPP||'',email:process.env.CONTACT_EMAIL||process.env.TEST_EMAIL||'',calendarConnected:false,emailConfigured:mailConfigured(),whatsappConfigured:whatsappConfigured(),extrasEnabled:process.env.EXTRAS_ENABLED==='true'};
 const read=()=>store.read();
 const save=(rows:Booking[])=>store.saveNotifications(rows);
 if(process.env.NODE_ENV==='production'){
@@ -61,6 +63,7 @@ app.post('/api/bookings',(req,res)=>{
   if(!req.is('application/json')||(process.env.NODE_ENV==='production'&&origin&&origin!==new URL(baseUrl).origin)){res.sendStatus(403);return;}
   const b=req.body||{};const chosen=selection(b.services);
   if(!chosen||typeof b.date!=='string'||!validDate(b.date)||typeof b.time!=='string'||!/^\d{2}:\d{2}$/.test(b.time)||typeof b.name!=='string'||b.name.trim().length<2||b.name.length>120||typeof b.email!=='string'||b.email.length>200||!bookingEmail.test(b.email)||typeof b.phone!=='string'||!/^\+?[\d\s()-]{9,25}$/.test(b.phone)||typeof b.notes!=='string'||b.notes.length>1000||b.consent!==true||typeof b.requestId!=='string'||! /^[\da-f-]{36}$/i.test(b.requestId)){res.status(400).json({error:'Revisa los datos, el servicio y la aceptación de la política de privacidad.'});return;}
+  if(bookingTest&&(!b.email.toLowerCase().endsWith('@example.com')||b.phone!=='600000000'||b.notes.trim())){res.status(400).json({error:'Usa un correo @example.com, el teléfono 600000000 y deja las notas vacías.'});return;}
   if(!store.findRequest(b.requestId)&&(!store.rate('booking-ip:'+(req.ip||''),12,3600000)||!store.rate('booking-email:'+b.email.trim().toLowerCase(),6,3600000))){res.status(429).json({error:'Demasiadas solicitudes de reserva. Inténtalo más tarde.'});return;}
   const minutes=chosen.reduce((n,t)=>n+t.minutes,0),price=chosen.reduce((n,t)=>n+t.price,0);
   const booking:Booking={id:randomUUID(),requestId:b.requestId,services:chosen.map(t=>t.id),date:b.date,time:b.time,minutes,price,name:b.name.trim(),email:b.email.trim(),phone:b.phone.trim(),notes:b.notes.trim(),whatsappOptIn:whatsappConfigured()&&b.whatsappConsent===true,whatsappOptInVersion:whatsappConfigured()&&b.whatsappConsent===true?'whatsapp-booking-v2':undefined,imageConsent:b.imageConsent===true,imageConsentVersion:b.imageConsent===true?'image-v1':undefined,created:new Date().toISOString(),notifications:initialNotifications()};

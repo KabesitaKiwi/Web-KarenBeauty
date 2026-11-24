@@ -1,20 +1,14 @@
-import express from 'express';
-import path from 'node:path';
-
-const app=express();
-app.disable('x-powered-by');
-app.use((_req,res,next)=>{
-  res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('X-Robots-Tag','noindex, nofollow');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-  next();
+import {randomBytes} from 'node:crypto';
+const origin=process.env.RENDER_EXTERNAL_URL;
+if(!origin?.startsWith('https://'))throw new Error('Configura la URL HTTPS de Render.');
+Object.assign(process.env,{
+  APP_BASE_URL:origin,ADMIN_ORIGIN:origin,HOST:'0.0.0.0',TRUST_PROXY_HOPS:'1',
+  BOOKING_DB_FILE:'/tmp/agenda-pruebas.sqlite',AUTO_BACKUP_ENABLED:'false',
+  ADMIN_SLUG:'pruebas-'+randomBytes(16).toString('hex'),
+  ADMIN_AUTH_SECRET:randomBytes(32).toString('hex'),
+  BOOKING_MANAGE_SECRET:randomBytes(32).toString('hex'),
+  PREVIEW_ACCESS_HASH:'85f1b7579289672f5ef2f43e9d6aedfd35667c6ed430fd204703855f14deeb5d',
+  SMTP_PASS:'',CONTACT_EMAIL:'karenleon.beauty@gmail.com',
+  WHATSAPP_NOTIFICATIONS_ENABLED:'false',EXTRAS_ENABLED:'true',
 });
-app.get('/api/health',(_req,res)=>res.json({status:'ok'}));
-app.get('/api/config',(_req,res)=>res.json({
-  email:'karenleon.beauty@gmail.com',phone:'',calendarConnected:false,preview:true,
-}));
-app.use('/api',(_req,res)=>res.sendStatus(404));
-app.use(express.static(path.resolve('dist')));
-app.get('/{*path}',(_req,res)=>res.sendFile(path.resolve('dist/index.html')));
-app.listen(Number(process.env.PORT||3000),'0.0.0.0');
+await import('./index');
