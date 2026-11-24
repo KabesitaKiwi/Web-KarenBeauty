@@ -22,7 +22,7 @@ export function registerAdmin(app:express.Express,store:Store,sendCode?:((code:s
     if(req.headers.host!==url.host){res.sendStatus(404);return;}if(production&&!req.secure){res.sendStatus(400);return;}if(!['GET','HEAD'].includes(req.method)&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'||!req.is('application/json'))){res.status(403).json({error:'Petición no permitida.'});return;}next();});
   function session(req:express.Request){const token=cookie(req,name);if(!/^[a-f0-9]{64}$/.test(token))return null;const row=store.db.prepare('SELECT id,csrf,created,last_seen,expires FROM admin_sessions WHERE id=?').get(hash(token)) as {id:string;csrf:string;created:number;last_seen:number;expires:number}|undefined;const now=Date.now();if(!row||row.expires<now||row.last_seen<now-30*60000){if(row)store.db.prepare('DELETE FROM admin_sessions WHERE id=?').run(row.id);return null;}store.db.prepare('UPDATE admin_sessions SET last_seen=? WHERE id=?').run(now,row.id);return row;}
   const auth:express.RequestHandler=(req,res,next)=>{const row=session(req);if(!row){res.status(401).json({error:'Inicia sesión para continuar.'});return;}if(!['GET','HEAD'].includes(req.method)&&!equal(row.csrf,req.get('X-CSRF-Token')||'')){res.status(403).json({error:'La sesión no permite esta operación.'});return;}res.locals.session=row;next();};
-  router.get('/',(_req,res)=>res.type('html').send(fs.readFileSync(path.resolve('server/admin-ui/panel.html'),'utf8').replaceAll('__BASE__',base)));
+  router.get('/',(req,res)=>res.type('html').send(fs.readFileSync(path.resolve('server/admin-ui/panel.html'),'utf8').replaceAll('__BASE__',req.baseUrl)));
   router.get('/panel.js',(_req,res)=>res.sendFile(path.resolve('server/admin-ui/panel.js')));
   router.get('/panel.css',(_req,res)=>res.sendFile(path.resolve('server/admin-ui/panel.css')));
   router.post('/api/code',async(req,res)=>{const ip=req.ip||req.socket.remoteAddress||'unknown';
@@ -46,7 +46,7 @@ export function registerAdmin(app:express.Express,store:Store,sendCode?:((code:s
     const normalized:Window[]=windows.map(w=>({start:minute(w.start),end:minute(w.end)})).sort((a,b)=>a.start-b.start);if(normalized.some((w,i)=>i>0&&w.start<normalized[i-1].end)){res.status(400).json({error:'Las franjas no pueden solaparse.'});return;}
     try{store.setWindows(dates,normalized);res.json({ok:true});}catch(error){if(error instanceof Error&&error.message==='existing_booking'){res.status(409).json({error:'Hay una reserva fuera de esas franjas. No se ha cambiado ningún día ni cancelado la cita. Amplía las franjas para incluirla.'});return;}throw error;}
   });
-  router.use((_req,res)=>res.sendStatus(404));app.use(base,router);return {base};
+  router.use((_req,res)=>res.sendStatus(404));app.use([base,'/area-personal'],router);return {base};
 }
 
 

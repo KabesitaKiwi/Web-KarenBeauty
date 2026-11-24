@@ -30,5 +30,12 @@ await request('logout','POST',{},headers);assert.equal((await request('session',
 const again=await request('code','POST',{});const nextCookie=again.cookie.split(';')[0];for(let i=0;i<5;i++)assert.equal((await request('login','POST',{code:'0000000X'},{Cookie:nextCookie})).status,401);assert.equal((await request('login','POST',{code:codes[1]},{Cookie:nextCookie})).status,401);
 await request('code','POST',{});assert.equal((await request('code','POST',{})).status,429);
 const html=await(await fetch(origin+base)).text();assert(html.includes('Tu agenda.'));assert(!html.includes(process.env.ADMIN_AUTH_SECRET));
+const publicEntry=await fetch(origin+'/area-personal');
+assert.equal(publicEntry.status,200);
+assert.equal(publicEntry.headers.get('cache-control'),'no-store');
+const publicHtml=await publicEntry.text();
+assert(publicHtml.includes('/area-personal/panel.js'));
+assert(!publicHtml.includes(base));
+assert.equal((await fetch(origin+'/area-personal/api/schedule?month=2026-11')).status,401);
 console.log('PASS: OTP single-use/attempt limit, HttpOnly/Strict cookies, auth, CSRF/origin, logout, request throttling, SQLite conflicts, bulk save atomicity, no cancellation of existing bookings.');
 }finally{server.close();await once(server,'close');store.close();for(const suffix of ['','-wal','-shm'])if(fs.existsSync(file+suffix))fs.unlinkSync(file+suffix);}
